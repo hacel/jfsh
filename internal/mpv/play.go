@@ -87,6 +87,21 @@ func Play(session *config.Session, items []jellyfin.Item, index int) error {
 	pos := float64(0)
 	lastProgressUpdate := time.Now()
 	item := items[index]
+	playing := false
+	reportStopped := func(logger *slog.Logger) {
+		if !playing {
+			return
+		}
+		playing = false
+		if err := session.Client.ReportPlaybackStopped(item, secondsToTicks(pos)); err != nil {
+			logger.Error("failed to report playback stopped", "err", err)
+		} else {
+			logger.Info("reported playback stopped", "item", item.GetName(), "pos", pos)
+		}
+	}
+	defer func() {
+		reportStopped(slog.Default())
+	}()
 	skippableSegments := make(map[float64]float64)
 	for mpv.scanner.Scan() {
 		line := mpv.scanner.Text()
@@ -145,6 +160,7 @@ func Play(session *config.Session, items []jellyfin.Item, index int) error {
 			if id == 0 {
 				pos = start
 			}
+			playing = true
 			lastProgressUpdate = time.Now()
 			logger.Info("received", "index", playlistIDs[id], "item", item.GetName())
 
@@ -186,11 +202,7 @@ func Play(session *config.Session, items []jellyfin.Item, index int) error {
 
 		case "end-file", "shutdown":
 			logger.Info("received", "item", item.GetName())
-			if err := session.Client.ReportPlaybackStopped(item, secondsToTicks(pos)); err != nil {
-				logger.Error("failed to report playback stopped", "err", err)
-			} else {
-				logger.Info("reported playback stopped", "item", item.GetName(), "pos", pos)
-			}
+			reportStopped(logger)
 		default:
 			logger.Debug("ignored")
 		}
