@@ -165,14 +165,12 @@ func Play(session *config.Session, items []jellyfin.Item, index int) error {
 				logger.Info("added skippable segment", "start", start, "end", end)
 			}
 
-			// load external subtitles
-			subtitles := jellyfin.GetExternalSubtitleStreams(item)
-			for _, subtitle := range subtitles {
-				subtitleURL := session.Host + subtitle.Path
-				if err := mpv.addSubtitle(subtitleURL, subtitle.Title, subtitle.Language); err != nil {
-					logger.Error("failed to add subtitle", "err", err, "title", subtitle.Title, "language", subtitle.Language)
+		case "file-loaded":
+			for _, subtitle := range jellyfin.GetExternalSubtitleStreams(session.Host, item) {
+				if err := mpv.addSubtitle(subtitle); err != nil {
+					logger.Error("failed to add subtitle", "err", err, "title", subtitle.DisplayTitle, "language", subtitle.Language)
 				} else {
-					logger.Info("added subtitle", "title", subtitle.Title, "language", subtitle.Language)
+					logger.Info("added subtitle", "title", subtitle.DisplayTitle, "language", subtitle.Language)
 				}
 			}
 

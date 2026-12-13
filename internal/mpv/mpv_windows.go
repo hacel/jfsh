@@ -47,6 +47,6 @@ func createMpv() (*mpv, error) {
 		scanner: bufio.NewScanner(conn),
 		cmd:     cmd,
 		socket:  pipe,
-		oldMpv:  isOldMpv(),
+		version: detectMpvVersion(),
 	}, nil
 }

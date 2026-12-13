@@ -2,6 +2,8 @@ package jellyfin
 
 import (
 	"fmt"
+	"log/slog"
+	"path"
 	"strings"
 
 	"github.com/sj14/jellyfin-go/api"
@@ -111,32 +113,73 @@ func Watched(item Item) bool {
 	return false
 }
 
-// ExternalSubtitleStream represents an external subtitle stream
 type ExternalSubtitleStream struct {
-	Language string
-	Title    string
-	Path     string
+	Language          string
+	Title             string
+	DisplayTitle      string
+	URL               string
+	IsDefault         bool
+	IsForced          bool
+	IsHearingImpaired bool
 }
 
-// GetExternalSubtitleStreams returns all external subtitle streams for an item
-func GetExternalSubtitleStreams(item Item) []ExternalSubtitleStream {
+func GetExternalSubtitleStreams(host string, item Item) []ExternalSubtitleStream {
+	host = strings.TrimRight(host, "/")
 	var subtitles []ExternalSubtitleStream
-	streams := item.GetMediaStreams()
-	for _, stream := range streams {
-		if stream.GetType() == "Subtitle" && stream.GetIsExternal() {
-			index := stream.GetIndex()
-			subtitle := ExternalSubtitleStream{}
-			if lang, ok := stream.GetLanguageOk(); ok && lang != nil {
-				subtitle.Language = *lang
-			}
-			if title, ok := stream.GetDisplayTitleOk(); ok && title != nil {
-				subtitle.Title = *title
-			} else {
-				subtitle.Title = fmt.Sprintf("External %d", index)
-			}
-			subtitle.Path = fmt.Sprintf("/Videos/%s/%s/Subtitles/%d/0/Stream.srt", item.GetId(), item.GetId(), index)
-			subtitles = append(subtitles, subtitle)
+	for _, stream := range item.GetMediaStreams() {
+		if stream.GetType() != api.MEDIASTREAMTYPE_SUBTITLE || !stream.GetIsExternal() {
+			continue
 		}
+
+		var subURL string
+		if stream.GetIsExternalUrl() && stream.GetDeliveryUrl() != "" {
+			subURL = stream.GetDeliveryUrl()
+		} else {
+			codec := strings.ToLower(stream.GetCodec())
+			if codec == "" {
+				if ext := path.Ext(strings.ReplaceAll(stream.GetPath(), "\\", "/")); ext != "" {
+					codec = strings.ToLower(ext[1:])
+				}
+			}
+
+			var format string
+			switch {
+			case codec == "srt" || codec == "subrip":
+				format = "srt"
+			case codec == "ass" || codec == "ssa":
+				format = codec
+			case codec == "vtt" || codec == "webvtt":
+				format = "vtt"
+			case strings.Contains(codec, "pgs") || codec == "sup":
+				// Jellyfin 10.11/12.x passes through raw PGS on "pgssub" (and 12.2+ serves it with range support).
+				format = "pgssub"
+			case (strings.Contains(codec, "dvdsub") || strings.Contains(codec, "vobsub")) &&
+				strings.HasSuffix(strings.ToLower(stream.GetPath()), ".mks"):
+				format = "mks"
+			case stream.GetIsTextSubtitleStream():
+				format = "srt"
+			default:
+				slog.Debug("skipping unsupported external subtitle format", "item", item.GetName(), "index", stream.GetIndex(), "codec", codec)
+				continue
+			}
+
+			subURL = fmt.Sprintf("%s/Videos/%s/%s/Subtitles/%d/Stream.%s", host, item.GetId(), item.GetId(), stream.GetIndex(), format)
+		}
+
+		displayTitle := stream.GetDisplayTitle()
+		if displayTitle == "" {
+			displayTitle = fmt.Sprintf("External %d", stream.GetIndex())
+		}
+
+		subtitles = append(subtitles, ExternalSubtitleStream{
+			Language:          stream.GetLanguage(),
+			Title:             stream.GetTitle(),
+			DisplayTitle:      displayTitle,
+			URL:               subURL,
+			IsDefault:         stream.GetIsDefault(),
+			IsForced:          stream.GetIsForced(),
+			IsHearingImpaired: stream.GetIsHearingImpaired(),
+		})
 	}
 	return subtitles
 }

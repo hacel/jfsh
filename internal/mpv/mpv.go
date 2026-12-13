@@ -13,52 +13,65 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/hacel/jfsh/internal/jellyfin"
 )
 
-// isOldMpv returns true if mpv is older than 0.38.0
-func isOldMpv() bool {
-	output, err := exec.Command("mpv", "--version").CombinedOutput()
-	if err != nil {
-		slog.Debug("failed to get mpv version", "error", err)
-		return false
+type mpvVersion struct {
+	major int
+	minor int
+	patch int
+}
+
+func (v mpvVersion) atLeast(major, minor, patch int) bool {
+	if v.major != major {
+		return v.major > major
 	}
-	logger := slog.With("output", string(output))
-	idx := bytes.IndexByte(output, '\n')
-	if idx == -1 {
-		logger.Debug("failed to get mpv version")
-		return false
+	if v.minor != minor {
+		return v.minor > minor
 	}
-	output = output[:idx]
+	return v.patch >= patch
+}
+
+func parseMpvVersion(output []byte) (mpvVersion, bool) {
+	if idx := bytes.IndexByte(output, '\n'); idx != -1 {
+		output = output[:idx]
+	}
 	fields := bytes.Fields(output)
 	if len(fields) < 2 {
-		logger.Debug("failed to get mpv version")
-		return false
+		return mpvVersion{minor: 38}, false
 	}
-	version := string(fields[1])
-	version = strings.TrimPrefix(version, "v")
-	version = strings.Split(version, "-")[0]
-	slog.Debug("mpv version", "version", version)
-	parts := strings.Split(version, ".")
+	parts := strings.Split(strings.Split(strings.TrimPrefix(string(fields[1]), "v"), "-")[0], ".")
 	if len(parts) != 3 {
-		logger.Debug("failed to get mpv version")
-		return false
+		return mpvVersion{minor: 38}, false
 	}
-	target := []int{0, 38, 0}
+	var nums [3]int
 	for i := range 3 {
 		value, err := strconv.Atoi(parts[i])
 		if err != nil {
-			logger.Debug("failed to get mpv version")
-			return false
+			return mpvVersion{minor: 38}, false
 		}
-		if value < target[i] {
-			slog.Warn("You're using an mpv version older than 0.38.0. When loading an episode, previous episodes will not be prepended to the playlist. Consider updating.", "version", version)
-			return true
-		}
-		if value > target[i] {
-			return false
-		}
+		nums[i] = value
 	}
-	return false
+	return mpvVersion{major: nums[0], minor: nums[1], patch: nums[2]}, true
+}
+
+func detectMpvVersion() mpvVersion {
+	output, err := exec.Command("mpv", "--version").CombinedOutput()
+	if err != nil {
+		slog.Debug("failed to get mpv version", "error", err)
+		return mpvVersion{minor: 38}
+	}
+	v, ok := parseMpvVersion(output)
+	if !ok {
+		slog.Debug("failed to parse mpv version", "output", string(output))
+		return v
+	}
+	slog.Debug("mpv version", "major", v.major, "minor", v.minor, "patch", v.patch)
+	if !v.atLeast(0, 38, 0) {
+		slog.Warn("You're using an mpv version older than 0.38.0. When loading an episode, previous episodes will not be prepended to the playlist. Consider updating.", "version", fmt.Sprintf("%d.%d.%d", v.major, v.minor, v.patch))
+	}
+	return v
 }
 
 type request struct {
@@ -81,7 +94,7 @@ type mpv struct {
 	scanner *bufio.Scanner
 	cmd     *exec.Cmd
 	socket  string
-	oldMpv  bool // true if mpv is older than 0.38.0
+	version mpvVersion
 }
 
 func (c *mpv) close() {
@@ -126,7 +139,7 @@ func (c *mpv) seekTo(pos float64) error {
 }
 
 func (c *mpv) prependFile(url, title string) error {
-	if c.oldMpv {
+	if !c.version.atLeast(0, 38, 0) {
 		slog.Warn("mpv version is < 0.38, refusing to prepend file", "url", url, "title", title)
 		return nil
 	}
@@ -138,7 +151,7 @@ func (c *mpv) prependFile(url, title string) error {
 
 func (c *mpv) appendFile(url, title string) error {
 	cmd := []any{"loadfile", url, "append"}
-	if !c.oldMpv {
+	if c.version.atLeast(0, 38, 0) {
 		cmd = append(cmd, 0)
 	}
 	cmd = append(cmd, map[string]any{
@@ -149,7 +162,7 @@ func (c *mpv) appendFile(url, title string) error {
 
 func (c *mpv) playFile(url, title string, start float64) error {
 	cmd := []any{"loadfile", url, "replace"}
-	if !c.oldMpv {
+	if c.version.atLeast(0, 38, 0) {
 		cmd = append(cmd, 0)
 	}
 	cmd = append(cmd, map[string]any{
@@ -159,6 +172,27 @@ func (c *mpv) playFile(url, title string, start float64) error {
 	return c.send(cmd)
 }
 
-func (c *mpv) addSubtitle(url, title, lang string) error {
-	return c.send([]any{"sub-add", url, "auto", title, lang})
+func subAddCommand(version mpvVersion, sub jellyfin.ExternalSubtitleStream) []any {
+	flags := []string{"auto"}
+	supportsAllFlags := version.atLeast(0, 41, 0)
+	if supportsAllFlags {
+		if sub.IsDefault {
+			flags = append(flags, "default")
+		}
+		if sub.IsForced {
+			flags = append(flags, "forced")
+		}
+	}
+	if version.atLeast(0, 40, 0) && sub.IsHearingImpaired {
+		flags = append(flags, "hearing-impaired")
+	}
+	title := sub.Title
+	if !supportsAllFlags && sub.DisplayTitle != "" {
+		title = sub.DisplayTitle
+	}
+	return []any{"sub-add", sub.URL, strings.Join(flags, "+"), title, sub.Language}
+}
+
+func (c *mpv) addSubtitle(sub jellyfin.ExternalSubtitleStream) error {
+	return c.send(subAddCommand(c.version, sub))
 }
