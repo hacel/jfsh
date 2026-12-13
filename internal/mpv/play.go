@@ -18,16 +18,6 @@ func ticksToSeconds(ticks int64) float64 {
 	return float64(ticks) / 10_000_000
 }
 
-// isInsideSkippableSegment returns the end position of the segment that pos is inside of. Returns 0 if pos is not inside any segment.
-func isInsideSkippableSegment(segments map[float64]float64, pos float64) float64 {
-	for start, end := range segments {
-		if pos >= start && pos < end {
-			return end
-		}
-	}
-	return 0
-}
-
 func Play(session *config.Session, items []jellyfin.Item, index int) error {
 	mpv, err := createMpv()
 	if err != nil {
@@ -129,11 +119,15 @@ func Play(session *config.Session, items []jellyfin.Item, index int) error {
 				}
 				pos = data
 
-				if end := isInsideSkippableSegment(skippableSegments, pos); end != 0 {
-					if err := mpv.seekTo(end); err != nil {
-						logger.Error("failed to seek to end of skippable segment", "err", err)
-					} else {
-						logger.Info("seeked to end of skippable segment", "pos", end)
+				for segStart, segEnd := range skippableSegments {
+					if pos >= segStart && pos < segEnd {
+						if err := mpv.seekTo(segEnd); err != nil {
+							logger.Error("failed to seek to end of skippable segment", "err", err)
+						} else {
+							delete(skippableSegments, segStart)
+							logger.Info("seeked to end of skippable segment", "pos", segEnd)
+						}
+						break
 					}
 				}
 

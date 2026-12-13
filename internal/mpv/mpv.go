@@ -135,7 +135,7 @@ func (c *mpv) observeProperty(name string) error {
 }
 
 func (c *mpv) seekTo(pos float64) error {
-	return c.send([]any{"seek", pos, "absolute"})
+	return c.send([]any{"seek", pos, "absolute+exact"})
 }
 
 func (c *mpv) prependFile(url, title string) error {
