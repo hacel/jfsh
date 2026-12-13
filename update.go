@@ -154,7 +154,17 @@ func (m *model) applyFilter() {
 	}
 }
 
+// Update handles msg and restarts the spinner when that starts a load. The tick
+// chain ends while nothing is loading, since every tick redraws the whole view.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	updated, cmd := m.update(msg)
+	if next := updated.(model); !m.loading && next.loading {
+		cmd = tea.Batch(cmd, next.spinner.Tick)
+	}
+	return updated, cmd
+}
+
+func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 
 	case error:
@@ -194,6 +204,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case spinner.TickMsg:
+		if !m.loading {
+			// Not re-arming ends the tick chain; Update starts a new one.
+			return m, nil
+		}
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
