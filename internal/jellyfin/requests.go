@@ -75,10 +75,11 @@ func (c *Client) Search(query string) ([]Item, error) {
 	return itemQueryResult("search", res, response, err)
 }
 
-func (c *Client) ReportPlaybackStart(item Item, ticks int64) error {
+func (c *Client) ReportPlaybackStart(item Item, ticks int64, paused bool) error {
 	_, err := c.SessionAPI.ReportPlaybackStart(context.Background()).PlaybackStartInfo(api.PlaybackStartInfo{
 		ItemId:        item.Id,
 		PositionTicks: *api.NewNullableInt64(&ticks),
+		IsPaused:      &paused,
 	}).Execute()
 	return err
 }
@@ -91,10 +92,11 @@ func (c *Client) ReportPlaybackStopped(item Item, ticks int64) error {
 	return err
 }
 
-func (c *Client) ReportPlaybackProgress(item Item, ticks int64) error {
+func (c *Client) ReportPlaybackProgress(item Item, ticks int64, paused bool) error {
 	_, err := c.SessionAPI.ReportPlaybackProgress(context.Background()).PlaybackProgressInfo(api.PlaybackProgressInfo{
 		ItemId:        item.Id,
 		PositionTicks: *api.NewNullableInt64(&ticks),
+		IsPaused:      &paused,
 	}).Execute()
 	return err
 }

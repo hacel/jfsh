@@ -25,10 +25,13 @@ func Play(session *config.Session, items []jellyfin.Item, index int) error {
 	}
 	defer mpv.close()
 
-	// makes mpv report position in file
-	if err := mpv.observeProperty("time-pos"); err != nil {
+	// makes mpv report position and pause state
+	if err := mpv.observeProperty(1, "time-pos"); err != nil {
 		// NOTE: is this a fatal error?
 		return fmt.Errorf("failed to observe time-pos: %w", err)
+	}
+	if err := mpv.observeProperty(2, "pause"); err != nil {
+		return fmt.Errorf("failed to observe pause: %w", err)
 	}
 
 	// keeps track of the playlist index of items as they get loaded into mpv
@@ -75,9 +78,18 @@ func Play(session *config.Session, items []jellyfin.Item, index int) error {
 	}
 
 	pos := float64(0)
+	paused := false
 	lastProgressUpdate := time.Now()
 	item := items[index]
 	playing := false
+	reportProgress := func(logger *slog.Logger) {
+		if err := session.Client.ReportPlaybackProgress(item, secondsToTicks(pos), paused); err != nil {
+			logger.Error("failed to report playback progress", "err", err)
+			return
+		}
+		logger.Info("reported progress", "item", item.GetName(), "pos", pos, "paused", paused)
+		lastProgressUpdate = time.Now()
+	}
 	reportStopped := func(logger *slog.Logger) {
 		if !playing {
 			return
@@ -132,13 +144,25 @@ func Play(session *config.Session, items []jellyfin.Item, index int) error {
 				}
 
 				// debounced progress reporting
-				if time.Since(lastProgressUpdate) > 3*time.Second {
-					if err := session.Client.ReportPlaybackProgress(item, secondsToTicks(pos)); err != nil {
-						logger.Error("failed to report playback progress", "err", err)
-						continue
-					}
-					logger.Info("reported progress", "item", item.GetName(), "pos", pos)
-					lastProgressUpdate = time.Now()
+				if playing && time.Since(lastProgressUpdate) > 3*time.Second {
+					reportProgress(logger)
+				}
+
+			case "pause":
+				if msg.Data == nil {
+					continue
+				}
+				data, ok := msg.Data.(bool)
+				if !ok {
+					logger.Error("failed to parse pause data as bool")
+					continue
+				}
+				if data == paused {
+					continue
+				}
+				paused = data
+				if playing {
+					reportProgress(logger)
 				}
 			}
 
@@ -159,10 +183,10 @@ func Play(session *config.Session, items []jellyfin.Item, index int) error {
 			logger.Info("received", "index", playlistIDs[id], "item", item.GetName())
 
 			// report playback start
-			if err := session.Client.ReportPlaybackStart(item, secondsToTicks(pos)); err != nil {
+			if err := session.Client.ReportPlaybackStart(item, secondsToTicks(pos), paused); err != nil {
 				logger.Error("failed to report playback start", "err", err)
 			} else {
-				logger.Info("reported playback start", "item", item.GetName(), "pos", pos)
+				logger.Info("reported playback start", "item", item.GetName(), "pos", pos, "paused", paused)
 			}
 
 			// get skippable segments

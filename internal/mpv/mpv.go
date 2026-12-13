@@ -130,8 +130,8 @@ func (c *mpv) send(command []any) error {
 	return nil
 }
 
-func (c *mpv) observeProperty(name string) error {
-	return c.send([]any{"observe_property", 1, name})
+func (c *mpv) observeProperty(id int, name string) error {
+	return c.send([]any{"observe_property", id, name})
 }
 
 func (c *mpv) seekTo(pos float64) error {
