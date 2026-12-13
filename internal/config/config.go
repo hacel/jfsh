@@ -1,4 +1,4 @@
-// Package config loads application settings and creates an authenticated Jellyfin session.
+// Package config loads application settings, manages authentication state, and provides the Config TUI.
 package config
 
 import (
@@ -7,9 +7,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/google/uuid"
 	"github.com/hacel/jfsh/internal/jellyfin"
 	"gopkg.in/yaml.v3"
@@ -29,7 +29,7 @@ type state struct {
 	UserID   string `yaml:"user_id,omitempty"`
 }
 
-// Session contains the authenticated Jellyfin client and application configuration used with it.
+// Session contains the authenticated Jellyfin client and active runtime settings.
 type Session struct {
 	Client       *jellyfin.Client
 	Host         string
@@ -60,11 +60,22 @@ func marshalYAML(value any) ([]byte, error) {
 	return data, nil
 }
 
+func isReadOnly(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && (info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o200 == 0)
+}
+
+func resolveDevice(configured string) string {
+	if configured != "" {
+		return configured
+	}
+	hostname, _ := os.Hostname()
+	return hostname
+}
+
 func writeSettings(path string, value settings) error {
-	if info, err := os.Lstat(path); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o200 == 0 {
-			return fmt.Errorf("%s is read-only; update its declarative configuration instead", path)
-		}
+	if isReadOnly(path) {
+		return fmt.Errorf("%s is read-only; update its declarative configuration instead", path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("failed to create config directory: %w", err)
@@ -115,97 +126,120 @@ func writeState(path string, value state) error {
 	return nil
 }
 
-func readPassword(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("failed to read password file: %w", err)
-	}
-	password := strings.TrimSuffix(string(data), "\n")
-	return strings.TrimSuffix(password, "\r"), nil
-}
-
-func createSession(currentSettings settings, currentState state, clientVersion, device, password string) (*Session, error) {
-	host, err := jellyfin.NormalizeHost(currentSettings.Host)
-	if err != nil {
-		return nil, err
-	}
-	if currentState.Token == "" || currentState.UserID == "" {
-		currentState.Token, currentState.UserID, err = jellyfin.Authenticate(
-			host,
-			currentSettings.Username,
-			password,
-			device,
-			currentState.DeviceID,
-			clientVersion,
-		)
-		if err != nil {
-			return nil, err
-		}
-	}
-	client, err := jellyfin.NewClient(host, device, currentState.DeviceID, clientVersion, currentState.Token)
+func buildSession(currentSettings settings, currentState state, clientVersion string) (*Session, error) {
+	client, err := jellyfin.NewClient(
+		currentSettings.Host,
+		resolveDevice(currentSettings.Device),
+		currentState.DeviceID,
+		clientVersion,
+		currentState.Token,
+	)
 	if err != nil {
 		return nil, err
 	}
 	return &Session{
 		Client:       client,
-		Host:         host,
+		Host:         currentSettings.Host,
 		UserID:       currentState.UserID,
 		Token:        currentState.Token,
-		SkipSegments: currentSettings.SkipSegments,
+		SkipSegments: slices.Clone(currentSettings.SkipSegments),
 	}, nil
 }
 
-func Run(clientVersion, configPath, statePath string) *Session {
+func authenticateAndPersist(currentSettings settings, currentState state, readOnly bool, clientVersion, configPath, statePath, host, username, password string) (*Session, settings, state, error) {
+	host, err := jellyfin.NormalizeHost(host)
+	if err != nil {
+		return nil, currentSettings, currentState, err
+	}
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return nil, currentSettings, currentState, errors.New("username cannot be empty")
+	}
+	settingsChanged := host != currentSettings.Host || username != currentSettings.Username
+	if settingsChanged && readOnly {
+		return nil, currentSettings, currentState, fmt.Errorf("%s is read-only; update its declarative configuration instead", configPath)
+	}
+
+	token, userID, err := jellyfin.Authenticate(host, username, password, resolveDevice(currentSettings.Device), currentState.DeviceID, clientVersion)
+	if err != nil {
+		return nil, currentSettings, currentState, err
+	}
+
+	nextSettings := currentSettings
+	nextSettings.Host = host
+	nextSettings.Username = username
+	nextState := currentState
+	nextState.Token = token
+	nextState.UserID = userID
+
+	session, err := buildSession(nextSettings, nextState, clientVersion)
+	if err != nil {
+		return nil, currentSettings, currentState, err
+	}
+	if settingsChanged {
+		if err := writeSettings(configPath, nextSettings); err != nil {
+			return nil, currentSettings, currentState, err
+		}
+	}
+	if err := writeState(statePath, nextState); err != nil {
+		return nil, currentSettings, currentState, err
+	}
+	return session, nextSettings, nextState, nil
+}
+
+func clearAuthState(currentState state, statePath string, client *jellyfin.Client, callServer bool) (state, error) {
+	if callServer && client != nil {
+		if err := client.Logout(); err != nil {
+			slog.Warn("failed to end Jellyfin session", "err", err)
+		}
+	}
+	nextState := currentState
+	nextState.Token = ""
+	nextState.UserID = ""
+	if err := writeState(statePath, nextState); err != nil {
+		return currentState, err
+	}
+	return nextState, nil
+}
+
+// Load reads settings and state from disk and returns an authenticated Session (when a saved
+// token is available) together with the unified Config TUI model.
+func Load(clientVersion, configPath, statePath string) (*Session, Model, error) {
 	var currentSettings settings
 	if err := readYAML(configPath, &currentSettings); err != nil {
-		panic(err)
+		return nil, Model{}, err
 	}
 	var currentState state
 	if err := readYAML(statePath, &currentState); err != nil {
-		panic(err)
+		return nil, Model{}, err
 	}
 
-	// Resolve generated defaults in memory and persist only mutable state.
-	device := currentSettings.Device
-	if device == "" {
-		device, _ = os.Hostname()
-	}
 	if currentState.DeviceID == "" {
 		currentState.DeviceID = uuid.NewString()
 		if err := writeState(statePath, currentState); err != nil {
-			panic(err)
+			return nil, Model{}, err
 		}
 	}
 
-	// Read external credentials only when no reusable authentication state exists.
-	password := ""
 	var initialErr error
-	if currentState.Token == "" || currentState.UserID == "" {
-		if currentSettings.PasswordFile != "" {
-			password, initialErr = readPassword(currentSettings.PasswordFile)
+	if currentSettings.Host != "" {
+		normalized, err := jellyfin.NormalizeHost(currentSettings.Host)
+		if err != nil {
+			initialErr = err
+		} else {
+			currentSettings.Host = normalized
 		}
-	}
-	if currentSettings.Host != "" && currentSettings.Username != "" && initialErr == nil {
-		session, err := createSession(currentSettings, currentState, clientVersion, device, password)
-		if err == nil {
-			if session.Token != currentState.Token || session.UserID != currentState.UserID {
-				currentState.Token = session.Token
-				currentState.UserID = session.UserID
-				if err := writeState(statePath, currentState); err != nil {
-					panic(err)
-				}
-			}
-			return session
-		}
-		initialErr = err
-		slog.Error("failed to create session", "err", err)
 	}
 
-	// Fall back to the interactive form for missing or invalid credentials.
-	m, err := tea.NewProgram(initialModel(currentSettings, currentState, clientVersion, configPath, statePath, device, password, initialErr), tea.WithAltScreen()).Run()
-	if err != nil {
-		panic(err)
+	var session *Session
+	if initialErr == nil && currentSettings.Host != "" && currentSettings.Username != "" && currentState.Token != "" && currentState.UserID != "" {
+		var err error
+		session, err = buildSession(currentSettings, currentState, clientVersion)
+		if err != nil {
+			initialErr = err
+			slog.Error("failed to initialize session", "err", err)
+		}
 	}
-	result := m.(model)
-	return result.session
+
+	return session, newModel(session, currentSettings, currentState, isReadOnly(configPath), clientVersion, configPath, statePath, initialErr), nil
 }

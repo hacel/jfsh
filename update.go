@@ -1,12 +1,14 @@
 package main
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/hacel/jfsh/internal/config"
 	"github.com/hacel/jfsh/internal/jellyfin"
 	"github.com/hacel/jfsh/internal/mpv"
 )
@@ -74,6 +76,9 @@ type fetchItemsResult struct {
 }
 
 func (m *model) fetchItems() tea.Cmd {
+	if m.session == nil {
+		return nil
+	}
 	m.loading = true
 	session := m.session
 	if m.currentSeries != nil {
@@ -154,6 +159,39 @@ func (m *model) applyFilter() {
 	}
 }
 
+func (m *model) updateConfig(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	m.config, cmd = m.config.Update(msg)
+	return cmd
+}
+
+func (m *model) resetSession() {
+	m.session = nil
+	m.items = nil
+	m.allItems = nil
+	m.currentItem = 0
+	m.filterActive = false
+	m.filterInput.SetValue("")
+	m.filterInput.Blur()
+	m.searchInput.SetValue("")
+	m.searchInput.Blur()
+	m.currentSeries = nil
+	m.playing = nil
+	m.loading = false
+	m.err = nil
+	m.configOpen = true
+	m.updateKeys()
+}
+
+func (m *model) handleUnauthorized(err error) bool {
+	if !errors.Is(err, jellyfin.ErrUnauthorized) {
+		return false
+	}
+	m.config.SetUnauthorized(errors.New("session expired — please log in again"))
+	m.resetSession()
+	return true
+}
+
 // Update handles msg and restarts the spinner when that starts a load. The tick
 // chain ends while nothing is loading, since every tick redraws the whole view.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -168,10 +206,16 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 
 	case error:
+		if m.handleUnauthorized(msg) {
+			return m, nil
+		}
 		m.err = msg
 		return m, nil
 
 	case playbackStopped:
+		if m.handleUnauthorized(msg.err) {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 		}
@@ -181,6 +225,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case toggleWatchedResult:
 		m.loading = false
+		if m.session == nil || m.handleUnauthorized(msg.err) {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 		}
@@ -188,6 +235,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case fetchItemsResult:
 		m.loading = false
+		if m.session == nil || m.handleUnauthorized(msg.err) {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err
 		}
@@ -198,23 +248,56 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.updateKeys()
 		return m, nil
 
+	case config.ClosedMsg:
+		m.configOpen = false
+		m.updateKeys()
+		return m, nil
+
+	case config.LoggedOutMsg:
+		m.resetSession()
+		return m, nil
+
+	case config.SessionUpdatedMsg:
+		wasLoggedOut := m.session == nil
+		m.session = msg.Session
+		if wasLoggedOut {
+			m.configOpen = false
+		}
+		if wasLoggedOut || msg.Reload {
+			m.items = nil
+			m.allItems = nil
+			m.currentItem = 0
+			m.currentSeries = nil
+			m.err = nil
+			m.updateKeys()
+			return m, m.fetchItems()
+		}
+		return m, nil
+
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		return m, nil
+		return m, m.updateConfig(msg)
 
 	case spinner.TickMsg:
-		if !m.loading {
-			// Not re-arming ends the tick chain; Update starts a new one.
-			return m, nil
+		var cmds []tea.Cmd
+		if m.loading {
+			var cmd tea.Cmd
+			m.spinner, cmd = m.spinner.Update(msg)
+			cmds = append(cmds, cmd)
 		}
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(msg)
-		return m, cmd
+		if m.configOpen {
+			cmds = append(cmds, m.updateConfig(msg))
+		}
+		return m, tea.Batch(cmds...)
 
 	case tea.KeyMsg:
 		if key.Matches(msg, m.keyMap.ForceQuit) {
 			return m, tea.Quit
+		}
+
+		if m.configOpen {
+			return m, m.updateConfig(msg)
 		}
 
 		if m.searchInput.Focused() {
@@ -355,12 +438,21 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keyMap.Refresh):
 			return m, m.fetchItems()
 
+		case key.Matches(msg, m.keyMap.Config):
+			m.configOpen = true
+			m.config.Open()
+			m.updateKeys()
+			return m, nil
+
 		case key.Matches(msg, m.keyMap.Quit):
 			return m, tea.Quit
 		default:
 			return m, nil
 		}
 	default:
+		if m.configOpen {
+			return m, m.updateConfig(msg)
+		}
 		return m, nil
 	}
 }

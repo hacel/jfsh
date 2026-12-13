@@ -43,14 +43,16 @@ type model struct {
 
 	currentSeries *jellyfin.Item
 
-	playing *jellyfin.Item
+	playing    *jellyfin.Item
+	config     config.Model
+	configOpen bool
 
 	err     error
 	spinner spinner.Model
 	loading bool
 }
 
-func initialModel(session *config.Session) model {
+func initialModel(session *config.Session, cfg config.Model) model {
 	searchInput := textinput.New()
 	searchInput.Prompt = "Search: "
 	searchInput.Width = 40
@@ -65,14 +67,19 @@ func initialModel(session *config.Session) model {
 		session:     session,
 		searchInput: searchInput,
 		filterInput: filterInput,
+		config:      cfg,
+		configOpen:  session == nil,
 		spinner:     spinner.New(spinner.WithSpinner(spinner.Dot)),
-		loading:     true,
+		loading:     session != nil,
 	}
 	m.updateKeys()
 	return m
 }
 
 func (m model) Init() tea.Cmd {
+	if m.session == nil {
+		return m.config.Init()
+	}
 	return tea.Batch(
 		m.fetchItems(),
 		m.spinner.Tick,

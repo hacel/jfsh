@@ -74,15 +74,12 @@ func main() {
 		log.SetOutput(io.Discard)
 	}
 
-	// First, load configuration and initialize the authenticated application session.
-	session := config.Run(version, *cfgPath, *statePath)
-	if session == nil {
-		// err handling should happen inside the config model, this means the user quit
-		return
+	session, cfg, err := config.Load(version, *cfgPath, *statePath)
+	if err != nil {
+		panic(err)
 	}
 
-	// now we can run the main bubbletea model
-	p := tea.NewProgram(initialModel(session), tea.WithAltScreen())
+	p := tea.NewProgram(initialModel(session, cfg), tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		panic(err)
 	}

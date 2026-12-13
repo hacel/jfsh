@@ -150,3 +150,20 @@ func TestItemQueryResultLogging(t *testing.T) {
 		})
 	}
 }
+
+func TestUnauthorizedErrorWrapping(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	client, err := newClient(server.URL, "MediaBrowser Token=\"expired\"")
+	if err != nil {
+		t.Fatalf("newClient: %v", err)
+	}
+	if _, err := client.GetNextUp(); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("GetNextUp err = %v, want ErrUnauthorized", err)
+	}
+}

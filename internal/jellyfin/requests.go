@@ -2,12 +2,23 @@ package jellyfin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 
 	"github.com/sj14/jellyfin-go/api"
 )
+
+// ErrUnauthorized reports that Jellyfin rejected the session token with HTTP 401.
+var ErrUnauthorized = errors.New("unauthorized")
+
+func wrapRequestError(response *http.Response, err error) error {
+	if err != nil && response != nil && response.StatusCode == http.StatusUnauthorized {
+		return fmt.Errorf("%w: %w", ErrUnauthorized, err)
+	}
+	return err
+}
 
 func itemQueryResult(operation string, res *api.BaseItemDtoQueryResult, response *http.Response, err error) ([]Item, error) {
 	if err != nil {
@@ -16,7 +27,7 @@ func itemQueryResult(operation string, res *api.BaseItemDtoQueryResult, response
 			attrs = append(attrs, "status_code", response.StatusCode)
 		}
 		slog.Error("item query failed", attrs...)
-		return nil, err
+		return nil, wrapRequestError(response, err)
 	}
 	slog.Debug("item query completed", "operation", operation, "item_count", len(res.Items))
 	return res.Items, nil
@@ -76,29 +87,29 @@ func (c *Client) Search(query string) ([]Item, error) {
 }
 
 func (c *Client) ReportPlaybackStart(item Item, ticks int64, paused bool) error {
-	_, err := c.SessionAPI.ReportPlaybackStart(context.Background()).PlaybackStartInfo(api.PlaybackStartInfo{
+	response, err := c.SessionAPI.ReportPlaybackStart(context.Background()).PlaybackStartInfo(api.PlaybackStartInfo{
 		ItemId:        item.Id,
 		PositionTicks: *api.NewNullableInt64(&ticks),
 		IsPaused:      &paused,
 	}).Execute()
-	return err
+	return wrapRequestError(response, err)
 }
 
 func (c *Client) ReportPlaybackStopped(item Item, ticks int64) error {
-	_, err := c.SessionAPI.ReportPlaybackStopped(context.Background()).PlaybackStopInfo(api.PlaybackStopInfo{
+	response, err := c.SessionAPI.ReportPlaybackStopped(context.Background()).PlaybackStopInfo(api.PlaybackStopInfo{
 		ItemId:        item.Id,
 		PositionTicks: *api.NewNullableInt64(&ticks),
 	}).Execute()
-	return err
+	return wrapRequestError(response, err)
 }
 
 func (c *Client) ReportPlaybackProgress(item Item, ticks int64, paused bool) error {
-	_, err := c.SessionAPI.ReportPlaybackProgress(context.Background()).PlaybackProgressInfo(api.PlaybackProgressInfo{
+	response, err := c.SessionAPI.ReportPlaybackProgress(context.Background()).PlaybackProgressInfo(api.PlaybackProgressInfo{
 		ItemId:        item.Id,
 		PositionTicks: *api.NewNullableInt64(&ticks),
 		IsPaused:      &paused,
 	}).Execute()
-	return err
+	return wrapRequestError(response, err)
 }
 
 // GetMediaSegments returns a map of start ticks to end ticks of media segments
@@ -114,9 +125,9 @@ func (c *Client) GetMediaSegments(item Item, types []string) (map[int64]int64, e
 	for i, t := range types {
 		mediaSegmentTypes[i] = api.MediaSegmentType(t)
 	}
-	res, _, err := c.MediaSegmentAPI.GetItemSegments(context.Background(), item.GetId()).IncludeSegmentTypes(mediaSegmentTypes).Execute()
+	res, response, err := c.MediaSegmentAPI.GetItemSegments(context.Background(), item.GetId()).IncludeSegmentTypes(mediaSegmentTypes).Execute()
 	if err != nil {
-		return nil, err
+		return nil, wrapRequestError(response, err)
 	}
 	segments := make(map[int64]int64, len(res.Items))
 	for _, segment := range res.Items {
@@ -126,11 +137,16 @@ func (c *Client) GetMediaSegments(item Item, types []string) (map[int64]int64, e
 }
 
 func (c *Client) MarkAsWatched(item Item) error {
-	_, _, err := c.UserDataAPI.MarkPlayedItem(context.Background(), item.GetId()).Execute()
-	return err
+	_, response, err := c.UserDataAPI.MarkPlayedItem(context.Background(), item.GetId()).Execute()
+	return wrapRequestError(response, err)
 }
 
 func (c *Client) MarkAsUnwatched(item Item) error {
-	_, _, err := c.UserDataAPI.MarkUnplayedItem(context.Background(), item.GetId()).Execute()
+	_, response, err := c.UserDataAPI.MarkUnplayedItem(context.Background(), item.GetId()).Execute()
+	return wrapRequestError(response, err)
+}
+
+func (c *Client) Logout() error {
+	_, err := c.SessionAPI.ReportSessionEnded(context.Background()).Execute()
 	return err
 }

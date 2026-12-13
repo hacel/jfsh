@@ -51,6 +51,9 @@ func (m model) View() string {
 		)
 		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, v)
 	}
+	if m.configOpen {
+		return m.config.View()
+	}
 
 	var sections []string
 	availHeight := m.height
