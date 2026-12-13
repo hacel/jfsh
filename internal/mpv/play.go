@@ -151,6 +151,7 @@ func Play(session *config.Session, items []jellyfin.Item, index int) error {
 			}
 
 			// get skippable segments
+			clear(skippableSegments)
 			logger.Debug("requesting skippable segments", "types", session.SkipSegments)
 			segments, err := session.Client.GetMediaSegments(item, session.SkipSegments)
 			if err != nil {
