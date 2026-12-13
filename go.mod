@@ -10,7 +10,7 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/charmbracelet/x/ansi v0.10.1
 	github.com/google/uuid v1.6.0
-	github.com/sj14/jellyfin-go v0.4.2
+	github.com/sj14/jellyfin-go v0.5.0
 	github.com/spf13/pflag v1.0.7
 	gopkg.in/yaml.v3 v3.0.1
 )

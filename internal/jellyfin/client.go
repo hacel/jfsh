@@ -31,7 +31,7 @@ func Authenticate(host, username, password, device, deviceID, version string) (t
 	if err != nil {
 		return "", "", err
 	}
-	res, _, err := client.UserAPI.AuthenticateUserByName(context.Background()).AuthenticateUserByName(api.AuthenticateUserByName{
+	res, _, err := client.AuthenticationAPI.AuthenticateUserByName(context.Background()).AuthenticateUserByName(api.AuthenticateUserByName{
 		Username: *api.NewNullableString(&username),
 		Pw:       *api.NewNullableString(&password),
 	}).Execute()
