@@ -136,16 +136,21 @@ func Play(session *config.Session, items []jellyfin.Item, index int) error {
 		case "start-file":
 			// figure out what item is being played
 			id := msg.PlaylistID - 1
-			if id >= len(playlistIDs) {
+			if id < 0 || id >= len(playlistIDs) {
 				logger.Error("start-file event for unknown playlist id")
 				return fmt.Errorf("start-file event for unknown playlist id: %d, did you load something manually?", msg.PlaylistID)
 			}
-			item = items[playlistIDs[msg.PlaylistID-1]]
-			logger.Info("received", "index", playlistIDs[msg.PlaylistID-1], "item", item.GetName())
+			item = items[playlistIDs[id]]
+			pos = 0
+			if id == 0 {
+				pos = start
+			}
+			lastProgressUpdate = time.Now()
+			logger.Info("received", "index", playlistIDs[id], "item", item.GetName())
 
 			// report playback start
 			if err := session.Client.ReportPlaybackStart(item, secondsToTicks(pos)); err != nil {
-				logger.Error("failed to report playback progress", "err", err)
+				logger.Error("failed to report playback start", "err", err)
 			} else {
 				logger.Info("reported playback start", "item", item.GetName(), "pos", pos)
 			}
