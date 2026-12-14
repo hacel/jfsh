@@ -38,6 +38,13 @@ func (m *model) playItem() tea.Cmd {
 		}
 	}
 	return func() tea.Msg {
+		if len(item.GetMediaStreams()) == 0 {
+			full, err := session.Client.GetItem(item.GetId(), session.UserID)
+			if err != nil {
+				return playbackStopped{err}
+			}
+			item = full
+		}
 		if err := mpv.Play(session, []jellyfin.Item{item}, 0); err != nil {
 			return playbackStopped{err}
 		}
@@ -96,7 +103,8 @@ func (m *model) fetchItems(mode cursorMode) tea.Cmd {
 	if len(m.navStack) > 0 {
 		current := m.navStack[len(m.navStack)-1].item
 		return func() tea.Msg {
-			if jellyfin.IsSeries(current) {
+			switch {
+			case jellyfin.IsSeries(current):
 				seasons, err := session.Client.GetSeasons(current, session.UserID)
 				if err != nil {
 					return fetchItemsResult{err: err, cursorMode: mode, seq: seq}
@@ -108,9 +116,15 @@ func (m *model) fetchItems(mode cursorMode) tea.Cmd {
 					items, err := session.Client.GetEpisodes(seasons[0])
 					return fetchItemsResult{items: items, err: err, cursorMode: mode, seq: seq}
 				}
+				items, err := session.Client.GetEpisodes(current)
+				return fetchItemsResult{items: items, err: err, cursorMode: mode, seq: seq}
+			case jellyfin.IsSeason(current):
+				items, err := session.Client.GetEpisodes(current)
+				return fetchItemsResult{items: items, err: err, cursorMode: mode, seq: seq}
+			default:
+				items, err := session.Client.GetLibraryItems(current, session.UserID)
+				return fetchItemsResult{items: items, err: err, cursorMode: mode, seq: seq}
 			}
-			items, err := session.Client.GetEpisodes(current)
-			return fetchItemsResult{items: items, err: err, cursorMode: mode, seq: seq}
 		}
 	}
 	switch m.currentTab {
@@ -127,6 +141,11 @@ func (m *model) fetchItems(mode cursorMode) tea.Cmd {
 	case RecentlyAdded:
 		return func() tea.Msg {
 			items, err := session.Client.GetRecentlyAdded()
+			return fetchItemsResult{items: items, err: err, cursorMode: mode, seq: seq}
+		}
+	case Libraries:
+		return func() tea.Msg {
+			items, err := session.Client.GetLibraries(session.UserID)
 			return fetchItemsResult{items: items, err: err, cursorMode: mode, seq: seq}
 		}
 	case Search:
@@ -451,7 +470,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case key.Matches(msg, m.keyMap.Select):
 			item := m.items[m.currentItem]
-			if jellyfin.IsSeries(item) || jellyfin.IsSeason(item) {
+			if jellyfin.IsContainer(item) {
 				m.navStack = append(m.navStack, navFrame{
 					item:         item,
 					items:        m.allItems,
@@ -462,7 +481,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.clearItems()
 				m.err = nil
 				m.updateKeys()
-				return m, m.fetchItems(cursorFirstUnwatched)
+				mode := cursorReset
+				if jellyfin.IsSeries(item) || jellyfin.IsSeason(item) {
+					mode = cursorFirstUnwatched
+				}
+				return m, m.fetchItems(mode)
 			}
 			m.playing = &item
 			m.updateKeys()

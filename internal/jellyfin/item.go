@@ -48,6 +48,9 @@ func GetMediaTitle(item Item) string {
 	case api.BASEITEMKIND_EPISODE:
 		title = fmt.Sprintf("%s - S%d:E%d - %s (%d)", item.GetSeriesName(), item.GetParentIndexNumber(), item.GetIndexNumber(), item.GetName(), item.GetProductionYear())
 	}
+	if title == "" {
+		title = item.GetName()
+	}
 	return title
 }
 
@@ -74,8 +77,17 @@ func GetItemTitle(item Item) string {
 		if data, ok := item.GetUserDataOk(); ok && data.GetUnplayedItemCount() > 0 {
 			fmt.Fprintf(str, " [%d]", data.GetUnplayedItemCount())
 		}
-	case api.BASEITEMKIND_VIDEO:
-		fmt.Fprintf(str, "%s (%d)", item.GetName(), item.GetProductionYear())
+	case api.BASEITEMKIND_COLLECTION_FOLDER, api.BASEITEMKIND_USER_VIEW, api.BASEITEMKIND_FOLDER:
+		str.WriteString(item.GetName())
+	case api.BASEITEMKIND_VIDEO, api.BASEITEMKIND_MUSIC_VIDEO:
+		if year := item.GetProductionYear(); year > 0 {
+			fmt.Fprintf(str, "%s (%d)", item.GetName(), year)
+		} else {
+			str.WriteString(item.GetName())
+		}
+		if data, ok := item.GetUserDataOk(); ok && data.GetPlayedPercentage() > 0 {
+			fmt.Fprintf(str, " [%.f%%]", data.GetPlayedPercentage())
+		}
 	}
 	return str.String()
 }
@@ -121,8 +133,37 @@ func GetItemDescription(item Item) string {
 		return strings.Join(parts, " | ")
 	case api.BASEITEMKIND_EPISODE:
 		fmt.Fprintf(str, "%s", item.GetName())
+	case api.BASEITEMKIND_COLLECTION_FOLDER, api.BASEITEMKIND_USER_VIEW:
+		switch item.GetCollectionType() {
+		case api.COLLECTIONTYPE_MOVIES:
+			return "Movies"
+		case api.COLLECTIONTYPE_TVSHOWS:
+			return "TV Shows"
+		case api.COLLECTIONTYPE_HOMEVIDEOS:
+			return "Home Videos"
+		case api.COLLECTIONTYPE_MUSICVIDEOS:
+			return "Music Videos"
+		default:
+			return "Mixed"
+		}
+	case api.BASEITEMKIND_FOLDER:
+		if count := item.GetChildCount(); count == 1 {
+			return "Folder | 1 item"
+		} else if count > 1 {
+			return fmt.Sprintf("Folder | %d items", count)
+		}
+		return "Folder"
 	case api.BASEITEMKIND_VIDEO:
 		fmt.Fprintf(str, "Video  | Rating: %.1f | Runtime: %s", item.GetCommunityRating(), getItemRuntime(item.GetRunTimeTicks()))
+	case api.BASEITEMKIND_MUSIC_VIDEO:
+		parts := []string{"Music Video"}
+		if rating := item.GetCommunityRating(); rating > 0 {
+			parts = append(parts, fmt.Sprintf("Rating: %.1f", rating))
+		}
+		if ticks := item.GetRunTimeTicks(); ticks > 0 {
+			parts = append(parts, fmt.Sprintf("Runtime: %s", getItemRuntime(ticks)))
+		}
+		return strings.Join(parts, " | ")
 	}
 	return str.String()
 }
@@ -148,6 +189,14 @@ func IsSeries(item Item) bool {
 
 func IsSeason(item Item) bool {
 	return item.GetType() == api.BASEITEMKIND_SEASON
+}
+
+func IsContainer(item Item) bool {
+	switch item.GetType() {
+	case api.BASEITEMKIND_COLLECTION_FOLDER, api.BASEITEMKIND_USER_VIEW, api.BASEITEMKIND_FOLDER, api.BASEITEMKIND_SERIES, api.BASEITEMKIND_SEASON:
+		return true
+	}
+	return false
 }
 
 func IsEpisode(item Item) bool {

@@ -207,3 +207,117 @@ func TestSeriesDrillDown(t *testing.T) {
 		t.Fatalf("expected background refresh to preserve filter and items, got loading=%v filter=%v len=%d", m.loading, m.filterActive, len(m.items))
 	}
 }
+
+func TestLibraryBrowsing(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/UserViews":
+			_, _ = w.Write([]byte(`{"Items":[
+				{"Id":"lib-shows","Name":"TV Shows","Type":"CollectionFolder","CollectionType":"tvshows"},
+				{"Id":"lib-home","Name":"Home Videos","Type":"CollectionFolder","CollectionType":"homevideos"},
+				{"Id":"lib-music","Name":"Music","Type":"CollectionFolder","CollectionType":"music"}
+			]}`))
+		case "/Items":
+			switch r.URL.Query().Get("parentId") {
+			case "lib-shows":
+				_, _ = w.Write([]byte(`{"Items":[
+					{"Id":"show-1","Name":"Andor","Type":"Series","ProductionYear":2022,"UserData":{"Key":"","Played":true,"UnplayedItemCount":0}},
+					{"Id":"show-2","Name":"Breaking Bad","Type":"Series","ProductionYear":2008,"UserData":{"Key":"","Played":false,"UnplayedItemCount":5}}
+				]}`))
+			case "lib-home":
+				_, _ = w.Write([]byte(`{"Items":[
+					{"Id":"folder-2025","Name":"2025","Type":"Folder","ChildCount":1}
+				]}`))
+			case "folder-2025":
+				_, _ = w.Write([]byte(`{"Items":[
+					{"Id":"vid-1","Name":"Trip","Type":"Video","RunTimeTicks":3000000000}
+				]}`))
+			default:
+				http.NotFound(w, r)
+			}
+		case "/Shows/show-2/Seasons":
+			_, _ = w.Write([]byte(`{"Items":[
+				{"Id":"s1","Name":"Season 1","Type":"Season","SeriesId":"show-2","IndexNumber":1,"UserData":{"Key":"","Played":true,"UnplayedItemCount":0}},
+				{"Id":"s2","Name":"Season 2","Type":"Season","SeriesId":"show-2","IndexNumber":2,"UserData":{"Key":"","Played":false,"UnplayedItemCount":5}}
+			]}`))
+		case "/Shows/show-2/Episodes":
+			_, _ = w.Write([]byte(`{"Items":[
+				{"Id":"ep-1","Name":"Grilled","Type":"Episode","SeriesId":"show-2","SeriesName":"Breaking Bad","ParentIndexNumber":2,"IndexNumber":1,"UserData":{"Key":"","Played":false}}
+			]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client, err := jellyfin.NewClient(server.URL, "test", "dev-1", "0.3.0", "token")
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	m := initialModel(&config.Session{Client: client, Host: server.URL, UserID: "user-1", Token: "token"}, config.Model{})
+	m.width = 90
+	m.height = 24
+	m.currentTab = RecentlyAdded
+
+	step := func(msg tea.Msg) {
+		t.Helper()
+		updated, cmd := m.Update(msg)
+		m = updated.(model)
+		if r, ok := extractFetchResult(cmd); ok {
+			u, _ := m.Update(r)
+			m = u.(model)
+		}
+	}
+
+	// Switch to Libraries tab (NextTab from RecentlyAdded).
+	step(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
+	if m.currentTab != Libraries || len(m.items) != 2 {
+		t.Fatalf("expected Libraries tab with 2 video libraries, got tab=%v len=%d", m.currentTab, len(m.items))
+	}
+	if m.keyMap.ToggleWatched.Enabled() {
+		t.Fatalf("expected ToggleWatched disabled on Library row")
+	}
+
+	// Drill into TV Shows: starts at index 0 even though Andor is watched.
+	step(tea.KeyMsg{Type: tea.KeyEnter})
+	if len(m.navStack) != 1 || m.currentItem != 0 || m.items[0].GetId() != "show-1" {
+		t.Fatalf("expected cursor 0 in TV Shows library, got stack=%d idx=%d", len(m.navStack), m.currentItem)
+	}
+
+	// Drill into Breaking Bad -> Season 2 -> Episode: 3-level breadcrumb.
+	step(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	step(tea.KeyMsg{Type: tea.KeyEnter})
+	if len(m.navStack) != 2 || m.currentItem != 1 {
+		t.Fatalf("expected Season 2 focused in Breaking Bad, got stack=%d idx=%d", len(m.navStack), m.currentItem)
+	}
+	step(tea.KeyMsg{Type: tea.KeyEnter})
+	view := m.View()
+	if len(m.navStack) != 3 || !strings.Contains(view, "TV Shows") || !strings.Contains(view, "Breaking Bad") || !strings.Contains(view, "Season 2") || !strings.Contains(view, "S02E01 - Grilled") {
+		t.Fatalf("unexpected 3-level drill-down view:\n%s", view)
+	}
+
+	// Back all the way to Libraries restores cursor at every level.
+	step(tea.KeyMsg{Type: tea.KeyEsc})
+	step(tea.KeyMsg{Type: tea.KeyEsc})
+	if len(m.navStack) != 1 || m.currentItem != 1 {
+		t.Fatalf("expected cursor 1 (Breaking Bad) in TV Shows, got stack=%d idx=%d", len(m.navStack), m.currentItem)
+	}
+	step(tea.KeyMsg{Type: tea.KeyEsc})
+	if len(m.navStack) != 0 || m.currentItem != 0 {
+		t.Fatalf("expected cursor 0 (TV Shows) in Libraries, got stack=%d idx=%d", len(m.navStack), m.currentItem)
+	}
+
+	// Drill into Home Videos -> Folder 2025 -> Video.
+	step(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	step(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.keyMap.ToggleWatched.Enabled() || m.items[0].GetId() != "folder-2025" {
+		t.Fatalf("expected Folder row with ToggleWatched disabled")
+	}
+	step(tea.KeyMsg{Type: tea.KeyEnter})
+	if len(m.navStack) != 2 || !m.keyMap.ToggleWatched.Enabled() || m.items[0].GetId() != "vid-1" {
+		t.Fatalf("expected Video row inside folder with ToggleWatched enabled, got stack=%d len=%d", len(m.navStack), len(m.items))
+	}
+}

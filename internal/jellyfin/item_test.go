@@ -273,3 +273,46 @@ func TestSeasonAndEpisodeFormatting(t *testing.T) {
 		t.Fatalf("GetEpisodeDescription(epNoNums) = %q, want %q", got, "Runtime: 12m")
 	}
 }
+
+func TestLibraryFolderAndMusicVideoFormatting(t *testing.T) {
+	t.Parallel()
+
+	kindPtr := func(k api.BaseItemKind) *api.BaseItemKind { return &k }
+	collPtr := func(c api.CollectionType) api.NullableCollectionType { return *api.NewNullableCollectionType(&c) }
+	int64Ptr := func(v int64) *int64 { return &v }
+
+	moviesLib := Item{
+		Type:           kindPtr(api.BASEITEMKIND_COLLECTION_FOLDER),
+		Name:           nullableStr("4K Movies"),
+		CollectionType: collPtr(api.COLLECTIONTYPE_MOVIES),
+	}
+	if !IsContainer(moviesLib) || GetItemTitle(moviesLib) != "4K Movies" || GetItemDescription(moviesLib) != "Movies" {
+		t.Fatalf("unexpected movies library formatting: container=%v title=%q desc=%q", IsContainer(moviesLib), GetItemTitle(moviesLib), GetItemDescription(moviesLib))
+	}
+
+	mixedLib := Item{
+		Type: kindPtr(api.BASEITEMKIND_COLLECTION_FOLDER),
+		Name: nullableStr("Archive"),
+	}
+	if GetItemDescription(mixedLib) != "Mixed" {
+		t.Fatalf("mixed library desc = %q, want Mixed", GetItemDescription(mixedLib))
+	}
+
+	folder := Item{
+		Type:       kindPtr(api.BASEITEMKIND_FOLDER),
+		Name:       nullableStr("2025"),
+		ChildCount: *api.NewNullableInt32(int32Ptr(4)),
+	}
+	if !IsContainer(folder) || GetItemTitle(folder) != "2025" || GetItemDescription(folder) != "Folder | 4 items" {
+		t.Fatalf("unexpected folder formatting: container=%v title=%q desc=%q", IsContainer(folder), GetItemTitle(folder), GetItemDescription(folder))
+	}
+
+	mv := Item{
+		Type:         kindPtr(api.BASEITEMKIND_MUSIC_VIDEO),
+		Name:         nullableStr("Live Session"),
+		RunTimeTicks: *api.NewNullableInt64(int64Ptr(4 * 600_000_000)),
+	}
+	if IsContainer(mv) || GetItemTitle(mv) != "Live Session" || GetItemDescription(mv) != "Music Video | Runtime: 4m" {
+		t.Fatalf("unexpected music video formatting: container=%v title=%q desc=%q", IsContainer(mv), GetItemTitle(mv), GetItemDescription(mv))
+	}
+}

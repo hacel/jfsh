@@ -224,3 +224,91 @@ func TestGetSeasonsAndSeasonEpisodes(t *testing.T) {
 		t.Fatalf("expected episode playback query without seasonId, got %v", allEpisodesQuery)
 	}
 }
+
+func TestGetLibrariesLibraryItemsAndItem(t *testing.T) {
+	t.Parallel()
+
+	queries := map[string]url.Values{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/UserViews":
+			queries["views"] = r.URL.Query()
+			_, _ = w.Write([]byte(`{"Items":[
+				{"Id":"lib-movies","Name":"Movies","Type":"CollectionFolder","CollectionType":"movies"},
+				{"Id":"lib-shows","Name":"TV Shows","Type":"CollectionFolder","CollectionType":"tvshows"},
+				{"Id":"lib-home","Name":"Home Videos","Type":"CollectionFolder","CollectionType":"homevideos"},
+				{"Id":"lib-mv","Name":"Music Videos","Type":"CollectionFolder","CollectionType":"musicvideos"},
+				{"Id":"lib-mixed","Name":"Mixed","Type":"CollectionFolder"},
+				{"Id":"lib-boxsets","Name":"Collections","Type":"CollectionFolder","CollectionType":"boxsets"},
+				{"Id":"lib-playlists","Name":"Playlists","Type":"CollectionFolder","CollectionType":"playlists"},
+				{"Id":"lib-folders","Name":"Folders","Type":"CollectionFolder","CollectionType":"folders"},
+				{"Id":"lib-music","Name":"Music","Type":"CollectionFolder","CollectionType":"music"},
+				{"Id":"lib-books","Name":"Books","Type":"CollectionFolder","CollectionType":"books"}
+			]}`))
+		case "/Items":
+			queries[r.URL.Query().Get("parentId")] = r.URL.Query()
+			_, _ = w.Write([]byte(`{"Items":[{"Id":"child-1","Name":"Child","Type":"Movie"}]}`))
+		case "/Items/movie-1":
+			queries["item"] = r.URL.Query()
+			_, _ = w.Write([]byte(`{"Id":"movie-1","Name":"Primer","Type":"Movie","MediaStreams":[{"Type":"Subtitle","Index":1,"IsExternal":true,"Codec":"srt"}]}`))
+		case "/Items/expired":
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client, err := newClient(server.URL, "MediaBrowser Token=\"token\"")
+	if err != nil {
+		t.Fatalf("newClient: %v", err)
+	}
+
+	libs, err := client.GetLibraries("user-1")
+	if err != nil {
+		t.Fatalf("GetLibraries: %v", err)
+	}
+	if queries["views"].Get("userId") != "user-1" {
+		t.Fatalf("expected userId=user-1, got %v", queries["views"])
+	}
+	var gotIDs []string
+	for _, lib := range libs {
+		gotIDs = append(gotIDs, lib.GetId())
+	}
+	if !slices.Equal(gotIDs, []string{"lib-movies", "lib-shows", "lib-home", "lib-mv", "lib-mixed"}) {
+		t.Fatalf("filtered libraries = %v", gotIDs)
+	}
+
+	if _, err := client.GetLibraryItems(libs[0], "user-1"); err != nil {
+		t.Fatalf("GetLibraryItems(movies): %v", err)
+	}
+	if q := queries["lib-movies"]; q.Get("recursive") != "true" || !slices.Equal(q["includeItemTypes"], []string{"Movie"}) || len(q["fields"]) != 0 || q.Get("sortBy") != "SortName" {
+		t.Fatalf("unexpected movies query: %v", q)
+	}
+
+	if _, err := client.GetLibraryItems(libs[1], "user-1"); err != nil {
+		t.Fatalf("GetLibraryItems(tvshows): %v", err)
+	}
+	if q := queries["lib-shows"]; q.Get("recursive") != "true" || !slices.Equal(q["includeItemTypes"], []string{"Series"}) || len(q["fields"]) != 0 {
+		t.Fatalf("unexpected tvshows query: %v", q)
+	}
+
+	if _, err := client.GetLibraryItems(libs[2], "user-1"); err != nil {
+		t.Fatalf("GetLibraryItems(homevideos): %v", err)
+	}
+	if q := queries["lib-home"]; q.Get("recursive") != "false" || !slices.Equal(q["fields"], []string{"ChildCount"}) || !slices.Equal(q["includeItemTypes"], []string{"Movie", "Series", "Video", "MusicVideo", "Folder"}) {
+		t.Fatalf("unexpected homevideos query: %v", q)
+	}
+
+	fullItem, err := client.GetItem("movie-1", "user-1")
+	if err != nil {
+		t.Fatalf("GetItem: %v", err)
+	}
+	if queries["item"].Get("userId") != "user-1" || len(fullItem.GetMediaStreams()) != 1 {
+		t.Fatalf("unexpected GetItem result: query=%v streams=%d", queries["item"], len(fullItem.GetMediaStreams()))
+	}
+	if _, err := client.GetItem("expired", "user-1"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("GetItem(expired) err = %v, want ErrUnauthorized", err)
+	}
+}

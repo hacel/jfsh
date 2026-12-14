@@ -64,6 +64,62 @@ func (c *Client) GetRecentlyAdded() ([]Item, error) {
 	return itemQueryResult("recently_added", res, response, err)
 }
 
+func (c *Client) GetItem(itemID, userID string) (Item, error) {
+	item, response, err := c.LibraryAPI.GetItem(context.Background(), itemID).
+		UserId(userID).
+		Execute()
+	if err != nil {
+		return Item{}, wrapRequestError(response, err)
+	}
+	return *item, nil
+}
+
+func (c *Client) GetLibraries(userID string) ([]Item, error) {
+	res, response, err := c.UserViewAPI.GetUserViews(context.Background()).
+		UserId(userID).
+		Execute()
+	items, err := itemQueryResult("libraries", res, response, err)
+	if err != nil {
+		return nil, err
+	}
+	var libraries []Item
+	for _, item := range items {
+		switch item.GetCollectionType() {
+		case "", api.COLLECTIONTYPE_UNKNOWN, api.COLLECTIONTYPE_MOVIES, api.COLLECTIONTYPE_TVSHOWS, api.COLLECTIONTYPE_HOMEVIDEOS, api.COLLECTIONTYPE_MUSICVIDEOS:
+			libraries = append(libraries, item)
+		}
+	}
+	return libraries, nil
+}
+
+func (c *Client) GetLibraryItems(parent Item, userID string) ([]Item, error) {
+	req := c.LibraryAPI.GetItems(context.Background()).
+		UserId(userID).
+		ParentId(parent.GetId()).
+		SortBy([]api.ItemSortBy{api.ITEMSORTBY_SORT_NAME}).
+		SortOrder([]api.SortOrder{api.SORTORDER_ASCENDING})
+	switch parent.GetCollectionType() {
+	case api.COLLECTIONTYPE_MOVIES:
+		req = req.Recursive(true).
+			IncludeItemTypes([]api.BaseItemKind{api.BASEITEMKIND_MOVIE})
+	case api.COLLECTIONTYPE_TVSHOWS:
+		req = req.Recursive(true).
+			IncludeItemTypes([]api.BaseItemKind{api.BASEITEMKIND_SERIES})
+	default:
+		req = req.Recursive(false).
+			IncludeItemTypes([]api.BaseItemKind{
+				api.BASEITEMKIND_MOVIE,
+				api.BASEITEMKIND_SERIES,
+				api.BASEITEMKIND_VIDEO,
+				api.BASEITEMKIND_MUSIC_VIDEO,
+				api.BASEITEMKIND_FOLDER,
+			}).
+			Fields([]api.ItemFields{api.ITEMFIELDS_CHILD_COUNT})
+	}
+	res, response, err := req.Execute()
+	return itemQueryResult("library_items", res, response, err)
+}
+
 func (c *Client) GetSeasons(series Item, userID string) ([]Item, error) {
 	res, response, err := c.ShowAPI.GetSeasons(context.Background(), series.GetId()).
 		UserId(userID).

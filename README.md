@@ -160,6 +160,5 @@ By default, no segments are automatically skipped. To enable skipping segments y
 
 ## Plans
 
-- Complete library browsing
 - Sorting
 - Better search: Filter by media type, watched status, and metadata
