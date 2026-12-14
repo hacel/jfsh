@@ -167,3 +167,60 @@ func TestUnauthorizedErrorWrapping(t *testing.T) {
 		t.Fatalf("GetNextUp err = %v, want ErrUnauthorized", err)
 	}
 }
+
+func TestGetSeasonsAndSeasonEpisodes(t *testing.T) {
+	t.Parallel()
+
+	var seasonQuery, episodeQuery, allEpisodesQuery url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/Shows/series-1/Seasons":
+			seasonQuery = r.URL.Query()
+			_, _ = w.Write([]byte(`{"Items":[{"Id":"season-1","Name":"Season 1","Type":"Season","IndexNumber":1,"ChildCount":10}]}`))
+		case "/Shows/series-1/Episodes":
+			if r.URL.Query().Get("seasonId") != "" {
+				episodeQuery = r.URL.Query()
+			} else {
+				allEpisodesQuery = r.URL.Query()
+			}
+			_, _ = w.Write([]byte(`{"Items":[{"Id":"ep-1","Name":"Pilot","Type":"Episode","SeriesId":"series-1"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client, err := newClient(server.URL, "MediaBrowser Token=\"token\"")
+	if err != nil {
+		t.Fatalf("newClient: %v", err)
+	}
+
+	seriesID := "series-1"
+	seriesKind := api.BASEITEMKIND_SERIES
+	seasons, err := client.GetSeasons(Item{Id: &seriesID, Type: &seriesKind}, "user-1")
+	if err != nil {
+		t.Fatalf("GetSeasons: %v", err)
+	}
+	if len(seasons) != 1 || seasons[0].GetSeriesId() != "series-1" {
+		t.Fatalf("unexpected seasons: %+v", seasons)
+	}
+	if seasonQuery.Get("userId") != "user-1" || seasonQuery.Get("enableUserData") != "true" || !slices.Equal(seasonQuery["fields"], []string{"ChildCount"}) {
+		t.Fatalf("unexpected GetSeasons query: %v", seasonQuery)
+	}
+
+	episodes, err := client.GetEpisodes(seasons[0])
+	if err != nil {
+		t.Fatalf("GetEpisodes(season): %v", err)
+	}
+	if len(episodes) != 1 || episodeQuery.Get("seasonId") != "season-1" {
+		t.Fatalf("expected seasonId=season-1 query, got %v (episodes=%d)", episodeQuery, len(episodes))
+	}
+
+	if _, err := client.GetEpisodes(episodes[0]); err != nil {
+		t.Fatalf("GetEpisodes(episode): %v", err)
+	}
+	if allEpisodesQuery == nil || allEpisodesQuery.Get("seasonId") != "" {
+		t.Fatalf("expected episode playback query without seasonId, got %v", allEpisodesQuery)
+	}
+}

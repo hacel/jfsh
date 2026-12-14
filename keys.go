@@ -256,7 +256,7 @@ func (m *model) updateKeys() {
 	m.keyMap.GoToStart.SetEnabled(true)
 	m.keyMap.GoToEnd.SetEnabled(true)
 	m.keyMap.Select.SetEnabled(hasItem)
-	m.keyMap.ToggleWatched.SetEnabled(hasItem && !jellyfin.IsSeries(m.items[m.currentItem]))
+	m.keyMap.ToggleWatched.SetEnabled(hasItem && !jellyfin.IsSeries(m.items[m.currentItem]) && !jellyfin.IsSeason(m.items[m.currentItem]))
 	m.keyMap.Refresh.SetEnabled(true)
 	m.keyMap.Config.SetEnabled(true)
 	m.keyMap.ShowFullHelp.SetEnabled(!m.help.ShowAll)
@@ -265,7 +265,7 @@ func (m *model) updateKeys() {
 	m.keyMap.ForceQuit.SetEnabled(true)
 
 	switch {
-	case m.currentSeries != nil:
+	case len(m.navStack) > 0:
 		m.keyMap.Filter.SetEnabled(true)
 		m.keyMap.ClearFilter.SetEnabled(m.filterActive)
 		m.keyMap.Back.SetEnabled(true)

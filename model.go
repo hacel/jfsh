@@ -22,6 +22,14 @@ const (
 	SearchTabName        = "Search"
 )
 
+type navFrame struct {
+	item         jellyfin.Item
+	items        []jellyfin.Item
+	cursor       int
+	filter       string
+	filterActive bool
+}
+
 type model struct {
 	keyMap KeyMap
 	help   help.Model
@@ -41,15 +49,23 @@ type model struct {
 	filterActive bool
 	filterInput  textinput.Model
 
-	currentSeries *jellyfin.Item
+	navStack []navFrame
 
 	playing    *jellyfin.Item
 	config     config.Model
 	configOpen bool
 
-	err     error
-	spinner spinner.Model
-	loading bool
+	err      error
+	spinner  spinner.Model
+	loading  bool
+	fetchSeq int
+}
+
+func (m model) itemText(item jellyfin.Item) (string, string) {
+	if len(m.navStack) > 0 && jellyfin.IsEpisode(item) {
+		return jellyfin.GetEpisodeTitle(item), jellyfin.GetEpisodeDescription(item)
+	}
+	return jellyfin.GetItemTitle(item), jellyfin.GetItemDescription(item)
 }
 
 func initialModel(session *config.Session, cfg config.Model) model {
@@ -80,8 +96,10 @@ func (m model) Init() tea.Cmd {
 	if m.session == nil {
 		return m.config.Init()
 	}
+	// Init has a value receiver, so start at -1 so fetchItems increments to 0 to match the live model.
+	m.fetchSeq = -1
 	return tea.Batch(
-		m.fetchItems(),
+		m.fetchItems(cursorReset),
 		m.spinner.Tick,
 	)
 }

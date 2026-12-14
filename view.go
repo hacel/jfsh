@@ -69,7 +69,7 @@ func (m model) View() string {
 
 	{
 		var tabsView string
-		if m.currentSeries == nil {
+		if len(m.navStack) == 0 {
 			var tabs []string
 			for i, name := range []string{ResumeTabName, NextUpTabName, RecentlyAddedTabName, SearchTabName} {
 				if tab(i) == m.currentTab {
@@ -80,8 +80,30 @@ func (m model) View() string {
 			}
 			tabsView = lipgloss.JoinHorizontal(lipgloss.Top, tabs...)
 		} else {
-			tabsView = jellyfin.GetItemTitle(*m.currentSeries)
-			tabsView = currentTabStyle.Render(tabsView)
+			limit := 0
+			if m.width > 0 {
+				avail := max(m.width-6, 12)
+				total := 0
+				for _, frame := range m.navStack {
+					total += lipgloss.Width(tabStyle.Render(frame.item.GetName()))
+				}
+				if total > avail {
+					limit = max(avail/len(m.navStack)-6, 8)
+				}
+			}
+			crumbs := make([]string, len(m.navStack))
+			for i, frame := range m.navStack {
+				name := frame.item.GetName()
+				if limit > 0 {
+					name = ansi.Truncate(name, limit, "…")
+				}
+				if i == len(m.navStack)-1 {
+					crumbs[i] = currentTabStyle.Render(name)
+				} else {
+					crumbs[i] = tabStyle.Render(name)
+				}
+			}
+			tabsView = lipgloss.JoinHorizontal(lipgloss.Top, crumbs...)
 		}
 		var spinnerView string
 		if m.loading {
@@ -93,7 +115,7 @@ func (m model) View() string {
 	}
 
 	{
-		if m.currentTab == Search {
+		if m.currentTab == Search && len(m.navStack) == 0 {
 			v := searchInputStyle.Render(m.searchInput.View())
 			sections = append(sections, v)
 			availHeight -= lipgloss.Height(v)
@@ -126,8 +148,7 @@ func (m model) View() string {
 			var itemViews []string
 			for i := firstItem; i < lastItem; i++ {
 				item := m.items[i]
-				title := jellyfin.GetItemTitle(item)
-				desc := jellyfin.GetItemDescription(item)
+				title, desc := m.itemText(item)
 
 				// Prevent text from exceeding list width
 				textwidth := m.width - 6
@@ -163,7 +184,11 @@ func (m model) View() string {
 			scrollbarView := lipgloss.JoinVertical(lipgloss.Left, scrollbarLines...)
 			sections = append(sections, lipgloss.JoinHorizontal(lipgloss.Top, listContent, scrollbarView))
 		} else {
-			sections = append(sections, descStyle.Height(availHeight-1).Render("No items."))
+			empty := "No items."
+			if m.loading {
+				empty = ""
+			}
+			sections = append(sections, descStyle.Height(availHeight-1).Render(empty))
 		}
 	}
 

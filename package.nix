@@ -20,6 +20,7 @@ buildGoModule {
       ./main.go
       ./model.go
       ./update.go
+      ./update_test.go
       ./view.go
       ./internal
     ];

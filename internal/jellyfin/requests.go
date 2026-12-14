@@ -64,14 +64,37 @@ func (c *Client) GetRecentlyAdded() ([]Item, error) {
 	return itemQueryResult("recently_added", res, response, err)
 }
 
+func (c *Client) GetSeasons(series Item, userID string) ([]Item, error) {
+	res, response, err := c.ShowAPI.GetSeasons(context.Background(), series.GetId()).
+		UserId(userID).
+		Fields([]api.ItemFields{api.ITEMFIELDS_CHILD_COUNT}).
+		EnableUserData(true).
+		Execute()
+	items, err := itemQueryResult("seasons", res, response, err)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		if items[i].GetSeriesId() == "" {
+			items[i].SetSeriesId(series.GetId())
+		}
+	}
+	return items, nil
+}
+
 func (c *Client) GetEpisodes(item Item) ([]Item, error) {
 	seriesID := item.GetSeriesId()
 	if item.GetType() == api.BASEITEMKIND_SERIES {
 		seriesID = item.GetId()
+	} else if seriesID == "" {
+		seriesID = item.GetParentId()
 	}
-	res, response, err := c.ShowAPI.GetEpisodes(context.Background(), seriesID).
-		Fields([]api.ItemFields{api.ITEMFIELDS_MEDIA_STREAMS}).
-		Execute()
+	req := c.ShowAPI.GetEpisodes(context.Background(), seriesID).
+		Fields([]api.ItemFields{api.ITEMFIELDS_MEDIA_STREAMS})
+	if item.GetType() == api.BASEITEMKIND_SEASON {
+		req = req.SeasonId(item.GetId())
+	}
+	res, response, err := req.Execute()
 	return itemQueryResult("episodes", res, response, err)
 }
 

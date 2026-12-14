@@ -69,8 +69,31 @@ func GetItemTitle(item Item) string {
 		if data, ok := item.GetUserDataOk(); ok {
 			fmt.Fprintf(str, " [%d]", data.GetUnplayedItemCount())
 		}
+	case api.BASEITEMKIND_SEASON:
+		str.WriteString(item.GetName())
+		if data, ok := item.GetUserDataOk(); ok && data.GetUnplayedItemCount() > 0 {
+			fmt.Fprintf(str, " [%d]", data.GetUnplayedItemCount())
+		}
 	case api.BASEITEMKIND_VIDEO:
 		fmt.Fprintf(str, "%s (%d)", item.GetName(), item.GetProductionYear())
+	}
+	return str.String()
+}
+
+func GetEpisodeTitle(item Item) string {
+	str := &strings.Builder{}
+	_, hasSeason := item.GetParentIndexNumberOk()
+	_, hasEpisode := item.GetIndexNumberOk()
+	if hasSeason || hasEpisode {
+		fmt.Fprintf(str, "S%.2dE%.2d", item.GetParentIndexNumber(), item.GetIndexNumber())
+		if name := item.GetName(); name != "" {
+			fmt.Fprintf(str, " - %s", name)
+		}
+	} else {
+		str.WriteString(item.GetName())
+	}
+	if data, ok := item.GetUserDataOk(); ok && data.GetPlayedPercentage() > 0 {
+		fmt.Fprintf(str, " [%.f%%]", data.GetPlayedPercentage())
 	}
 	return str.String()
 }
@@ -82,6 +105,20 @@ func GetItemDescription(item Item) string {
 		fmt.Fprintf(str, "Movie  | Rating: %.1f | Runtime: %s", item.GetCommunityRating(), getItemRuntime(item.GetRunTimeTicks()))
 	case api.BASEITEMKIND_SERIES:
 		fmt.Fprintf(str, "Series | Rating: %.1f", item.GetCommunityRating())
+	case api.BASEITEMKIND_SEASON:
+		var parts []string
+		if count := item.GetChildCount(); count == 1 {
+			parts = append(parts, "1 episode")
+		} else if count > 1 {
+			parts = append(parts, fmt.Sprintf("%d episodes", count))
+		}
+		if year := item.GetProductionYear(); year > 0 {
+			parts = append(parts, fmt.Sprintf("%d", year))
+		}
+		if len(parts) == 0 {
+			return "Season"
+		}
+		return strings.Join(parts, " | ")
 	case api.BASEITEMKIND_EPISODE:
 		fmt.Fprintf(str, "%s", item.GetName())
 	case api.BASEITEMKIND_VIDEO:
@@ -90,12 +127,27 @@ func GetItemDescription(item Item) string {
 	return str.String()
 }
 
+func GetEpisodeDescription(item Item) string {
+	var parts []string
+	if rating := item.GetCommunityRating(); rating > 0 {
+		parts = append(parts, fmt.Sprintf("Rating: %.1f", rating))
+	}
+	if ticks := item.GetRunTimeTicks(); ticks > 0 {
+		parts = append(parts, fmt.Sprintf("Runtime: %s", getItemRuntime(ticks)))
+	}
+	return strings.Join(parts, " | ")
+}
+
 func IsMovie(item Item) bool {
 	return item.GetType() == api.BASEITEMKIND_MOVIE
 }
 
 func IsSeries(item Item) bool {
 	return item.GetType() == api.BASEITEMKIND_SERIES
+}
+
+func IsSeason(item Item) bool {
+	return item.GetType() == api.BASEITEMKIND_SEASON
 }
 
 func IsEpisode(item Item) bool {

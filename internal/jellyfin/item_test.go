@@ -193,3 +193,83 @@ func TestGetExternalSubtitleStreams(t *testing.T) {
 		t.Fatalf("GetExternalSubtitleStreams mismatch:\ngot:  %+v\nwant: %+v", got, want)
 	}
 }
+
+func TestSeasonAndEpisodeFormatting(t *testing.T) {
+	t.Parallel()
+
+	kindPtr := func(k api.BaseItemKind) *api.BaseItemKind { return &k }
+	float32Ptr := func(v float32) *float32 { return &v }
+	float64Ptr := func(v float64) *float64 { return &v }
+	int64Ptr := func(v int64) *int64 { return &v }
+
+	seasonWithUnplayed := Item{
+		Type:           kindPtr(api.BASEITEMKIND_SEASON),
+		Name:           nullableStr("Season 2"),
+		ChildCount:     *api.NewNullableInt32(int32Ptr(13)),
+		ProductionYear: *api.NewNullableInt32(int32Ptr(2009)),
+		UserData: *api.NewNullableUserItemDataDto(&api.UserItemDataDto{
+			UnplayedItemCount: *api.NewNullableInt32(int32Ptr(5)),
+		}),
+	}
+	if got := GetItemTitle(seasonWithUnplayed); got != "Season 2 [5]" {
+		t.Fatalf("GetItemTitle(season) = %q, want %q", got, "Season 2 [5]")
+	}
+	if got := GetItemDescription(seasonWithUnplayed); got != "13 episodes | 2009" {
+		t.Fatalf("GetItemDescription(season) = %q, want %q", got, "13 episodes | 2009")
+	}
+
+	watchedSeason := Item{
+		Type:       kindPtr(api.BASEITEMKIND_SEASON),
+		Name:       nullableStr("Season 1"),
+		ChildCount: *api.NewNullableInt32(int32Ptr(1)),
+		UserData: *api.NewNullableUserItemDataDto(&api.UserItemDataDto{
+			Played:            boolPtr(true),
+			UnplayedItemCount: *api.NewNullableInt32(int32Ptr(0)),
+		}),
+	}
+	if got := GetItemTitle(watchedSeason); got != "Season 1" {
+		t.Fatalf("GetItemTitle(watchedSeason) = %q, want %q", got, "Season 1")
+	}
+	if got := GetItemDescription(watchedSeason); got != "1 episode" {
+		t.Fatalf("GetItemDescription(watchedSeason) = %q, want %q", got, "1 episode")
+	}
+
+	bareSeason := Item{
+		Type: kindPtr(api.BASEITEMKIND_SEASON),
+		Name: nullableStr("Specials"),
+	}
+	if got := GetItemDescription(bareSeason); got != "Season" {
+		t.Fatalf("GetItemDescription(bareSeason) = %q, want %q", got, "Season")
+	}
+
+	ep := Item{
+		Type:              kindPtr(api.BASEITEMKIND_EPISODE),
+		SeriesName:        nullableStr("Breaking Bad"),
+		Name:              nullableStr("Pilot"),
+		ParentIndexNumber: *api.NewNullableInt32(int32Ptr(1)),
+		IndexNumber:       *api.NewNullableInt32(int32Ptr(1)),
+		CommunityRating:   *api.NewNullableFloat32(float32Ptr(8.9)),
+		RunTimeTicks:      *api.NewNullableInt64(int64Ptr(58 * 600_000_000)),
+		UserData: *api.NewNullableUserItemDataDto(&api.UserItemDataDto{
+			PlayedPercentage: *api.NewNullableFloat64(float64Ptr(45)),
+		}),
+	}
+	if got := GetEpisodeTitle(ep); got != "S01E01 - Pilot [45%]" {
+		t.Fatalf("GetEpisodeTitle(ep) = %q, want %q", got, "S01E01 - Pilot [45%]")
+	}
+	if got := GetEpisodeDescription(ep); got != "Rating: 8.9 | Runtime: 58m" {
+		t.Fatalf("GetEpisodeDescription(ep) = %q, want %q", got, "Rating: 8.9 | Runtime: 58m")
+	}
+
+	epNoNums := Item{
+		Type:         kindPtr(api.BASEITEMKIND_EPISODE),
+		Name:         nullableStr("Bonus Feature"),
+		RunTimeTicks: *api.NewNullableInt64(int64Ptr(12 * 600_000_000)),
+	}
+	if got := GetEpisodeTitle(epNoNums); got != "Bonus Feature" {
+		t.Fatalf("GetEpisodeTitle(epNoNums) = %q, want %q", got, "Bonus Feature")
+	}
+	if got := GetEpisodeDescription(epNoNums); got != "Runtime: 12m" {
+		t.Fatalf("GetEpisodeDescription(epNoNums) = %q, want %q", got, "Runtime: 12m")
+	}
+}
