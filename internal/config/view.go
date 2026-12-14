@@ -15,17 +15,15 @@ var (
 	pinkColor       = lipgloss.Color("#923FAD")
 	brightPinkColor = lipgloss.Color("#B266D4")
 	errColor        = lipgloss.Color("#aa0000")
-	textColor       = lipgloss.AdaptiveColor{Light: "#1a1a1a", Dark: "#ddd"}
-	dimTextColor    = lipgloss.AdaptiveColor{Light: "#A49FA5", Dark: "#777"}
 
 	headerStyle       = lipgloss.NewStyle().Margin(1, 1, 1, 1).Padding(0, 2).Foreground(lipgloss.Color("#ddd")).Background(pinkColor)
 	spinnerStyle      = lipgloss.NewStyle().Margin(1, 0, 1, 1).Foreground(brightPinkColor)
-	headerNoticeStyle = lipgloss.NewStyle().Margin(1, 1, 1, 1).Foreground(dimTextColor)
+	headerNoticeStyle = lipgloss.NewStyle().Margin(1, 1, 1, 1).Faint(true)
 	headerAccentStyle = lipgloss.NewStyle().Margin(1, 1, 1, 1).Foreground(pinkColor)
 	errStyle          = lipgloss.NewStyle().Foreground(errColor)
 
-	titleStyle = lipgloss.NewStyle().Margin(0, 0, 0, 1).Padding(0, 0, 0, 2).Foreground(textColor)
-	descStyle  = titleStyle.Margin(0, 0, 1, 1).Foreground(dimTextColor)
+	titleStyle = lipgloss.NewStyle().Margin(0, 0, 0, 1).Padding(0, 0, 0, 2)
+	descStyle  = titleStyle.Margin(0, 0, 1, 1).Faint(true)
 
 	currentTitleStyle = lipgloss.NewStyle().
 				Margin(0, 0, 0, 1).
@@ -36,7 +34,7 @@ var (
 				Bold(true)
 	currentDescStyle = currentTitleStyle.Margin(0, 0, 1, 1).Foreground(pinkColor).UnsetBold()
 
-	scrollbarStyle      = lipgloss.NewStyle().Foreground(dimTextColor)
+	scrollbarStyle      = lipgloss.NewStyle().Faint(true)
 	scrollbarThumbStyle = lipgloss.NewStyle().Foreground(pinkColor)
 )
 
@@ -71,7 +69,7 @@ func renderList(items []listItem, cursor, width, height int) string {
 			desc = currentDescStyle.Render(desc)
 		} else {
 			if items[i].dimmed {
-				title = titleStyle.Foreground(dimTextColor).Render(title)
+				title = titleStyle.Faint(true).Render(title)
 			} else {
 				title = titleStyle.Render(title)
 			}
@@ -193,7 +191,7 @@ func (m Model) View() string {
 				fieldViews = append(
 					fieldViews,
 					currentTitleStyle.Render(field.label),
-					currentDescStyle.Foreground(textColor).Render(field.input.View()),
+					currentDescStyle.UnsetForeground().Render(field.input.View()),
 				)
 			} else {
 				fieldViews = append(

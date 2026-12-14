@@ -13,16 +13,14 @@ var (
 	pinkColor       = lipgloss.Color("#923FAD")
 	brightPinkColor = lipgloss.Color("#B266D4")
 	errColor        = lipgloss.Color("#aa0000")
-	textColor       = lipgloss.AdaptiveColor{Light: "#1a1a1a", Dark: "#ddd"}
-	dimTextColor    = lipgloss.AdaptiveColor{Light: "#A49FA5", Dark: "#777"}
 
 	tabStyle        = lipgloss.NewStyle().Margin(1, 1, 1, 1).Padding(0, 2).Foreground(lipgloss.Color("#ddd")).Background(blueColor)
 	currentTabStyle = tabStyle.Background(pinkColor)
 
-	searchInputStyle = lipgloss.NewStyle().Margin(0, 0, 1, 2).Foreground(textColor)
+	searchInputStyle = lipgloss.NewStyle().Margin(0, 0, 1, 2)
 
-	titleStyle = lipgloss.NewStyle().Margin(0, 0, 0, 1).Padding(0, 0, 0, 2).Foreground(textColor)
-	descStyle  = titleStyle.Margin(0, 0, 1, 1).Foreground(dimTextColor)
+	titleStyle = lipgloss.NewStyle().Margin(0, 0, 0, 1).Padding(0, 0, 0, 2)
+	descStyle  = titleStyle.Margin(0, 0, 1, 1).Faint(true)
 
 	currentTitleStyle = lipgloss.NewStyle().
 				Margin(0, 0, 0, 1).
@@ -33,7 +31,7 @@ var (
 				Bold(true)
 	currentDescStyle = currentTitleStyle.Margin(0, 0, 1, 1).Foreground(pinkColor).UnsetBold()
 
-	scrollbarStyle      = lipgloss.NewStyle().Foreground(dimTextColor)
+	scrollbarStyle      = lipgloss.NewStyle().Faint(true)
 	scrollbarThumbStyle = lipgloss.NewStyle().Foreground(pinkColor)
 
 	errStyle     = lipgloss.NewStyle().Foreground(errColor)
@@ -42,12 +40,11 @@ var (
 
 func (m model) View() string {
 	if m.playing != nil {
-		messageView := lipgloss.NewStyle().Foreground(textColor).Render("Playing")
 		title := jellyfin.GetItemTitle(*m.playing)
 		titleView := lipgloss.NewStyle().Foreground(pinkColor).Render(title)
-		exitView := lipgloss.NewStyle().Foreground(dimTextColor).Render("\nExit mpv to return")
+		exitView := lipgloss.NewStyle().Faint(true).Render("\nExit mpv to return")
 		v := lipgloss.NewStyle().Padding(1, 2).BorderForeground(brightPinkColor).Render(
-			lipgloss.JoinVertical(lipgloss.Top, messageView, titleView, exitView),
+			lipgloss.JoinVertical(lipgloss.Top, "Playing", titleView, exitView),
 		)
 		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, v)
 	}
@@ -159,7 +156,7 @@ func (m model) View() string {
 					desc = currentDescStyle.Render(desc)
 				} else {
 					if jellyfin.Watched(item) {
-						title = titleStyle.Foreground(dimTextColor).Render(title)
+						title = titleStyle.Faint(true).Render(title)
 					} else {
 						title = titleStyle.Render(title)
 					}

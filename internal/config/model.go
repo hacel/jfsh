@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 var skipSegmentTypes = []string{
@@ -138,6 +139,7 @@ func newField(label, value, placeholder string, echoPassword bool) formField {
 	input := textinput.New()
 	input.Prompt = ""
 	input.Width = 40
+	input.PlaceholderStyle = lipgloss.NewStyle().Faint(true)
 	input.SetValue(value)
 	input.Placeholder = placeholder
 	if echoPassword {
