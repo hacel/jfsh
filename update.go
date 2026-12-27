@@ -406,17 +406,15 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.updateKeys()
 			return m, nil
 		case key.Matches(msg, m.keyMap.PageUp):
-			jump := m.height / 5
-			m.currentItem = max(0, m.currentItem-jump)
+			m.currentItem = max(0, m.currentItem-max(1, m.height/5))
 			m.updateKeys()
 			return m, nil
 		case key.Matches(msg, m.keyMap.PageDown):
-			jump := m.height / 5
-			m.currentItem = min(len(m.items)-1, m.currentItem+jump)
+			m.currentItem = max(0, min(len(m.items)-1, m.currentItem+max(1, m.height/5)))
 			m.updateKeys()
 			return m, nil
 		case key.Matches(msg, m.keyMap.GoToEnd):
-			m.currentItem = len(m.items) - 1
+			m.currentItem = max(0, len(m.items)-1)
 			m.updateKeys()
 			return m, nil
 		case key.Matches(msg, m.keyMap.GoToStart):

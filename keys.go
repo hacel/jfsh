@@ -250,7 +250,7 @@ func (m *model) updateKeys() {
 		return
 	}
 
-	hasItem := len(m.items) > 0 && m.currentItem < len(m.items)
+	hasItem := m.currentItem >= 0 && m.currentItem < len(m.items)
 	m.keyMap.CursorUp.SetEnabled(true)
 	m.keyMap.CursorDown.SetEnabled(true)
 	m.keyMap.GoToStart.SetEnabled(true)

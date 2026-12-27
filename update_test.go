@@ -321,3 +321,48 @@ func TestLibraryBrowsing(t *testing.T) {
 		t.Fatalf("expected Video row inside folder with ToggleWatched enabled, got stack=%d len=%d", len(m.navStack), len(m.items))
 	}
 }
+
+func TestEmptyListNavigation(t *testing.T) {
+	t.Parallel()
+
+	m := initialModel(&config.Session{}, config.Model{})
+	m.height = 20
+	m.allItems = make([]jellyfin.Item, 6)
+	m.items = m.allItems
+	m.updateKeys()
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	m = updated.(model)
+	if m.currentItem != 4 {
+		t.Fatalf("after pgdown: currentItem = %d, want 4", m.currentItem)
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	m = updated.(model)
+	if m.currentItem != 0 {
+		t.Fatalf("after pgup: currentItem = %d, want 0", m.currentItem)
+	}
+
+	// Filter to zero matches, then press PageDown and GoToEnd; clearing the filter must not panic.
+	m.filterActive = true
+	m.filterInput.SetValue("no-match")
+	m.applyFilter()
+	m.updateKeys()
+
+	for _, msg := range []tea.KeyMsg{
+		{Type: tea.KeyPgDown},
+		{Type: tea.KeyRunes, Runes: []rune{'G'}},
+	} {
+		updated, _ = m.Update(msg)
+		m = updated.(model)
+		if m.currentItem != 0 {
+			t.Fatalf("on empty list after %q: currentItem = %d, want 0", msg.String(), m.currentItem)
+		}
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = updated.(model)
+	if len(m.items) != 6 || m.currentItem != 0 {
+		t.Fatalf("after clearing filter: len=%d currentItem=%d, want len=6 currentItem=0", len(m.items), m.currentItem)
+	}
+}
