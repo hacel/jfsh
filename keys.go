@@ -61,7 +61,7 @@ func defaultKeyMap() KeyMap {
 			key.WithHelp("pgup/b/u", "page up"),
 		),
 		PageDown: key.NewBinding(
-			key.WithKeys("pgdn", "f", "d"),
+			key.WithKeys("pgdown", "f", "d"),
 			key.WithHelp("pgdn/f/d", "page down"),
 		),
 		PrevTab: key.NewBinding(
