@@ -366,3 +366,27 @@ func TestEmptyListNavigation(t *testing.T) {
 		t.Fatalf("after clearing filter: len=%d currentItem=%d, want len=6 currentItem=0", len(m.items), m.currentItem)
 	}
 }
+
+func TestPageKeysDisabledWhilePlaying(t *testing.T) {
+	t.Parallel()
+
+	m := initialModel(&config.Session{}, config.Model{})
+	m.height = 20
+	m.allItems = make([]jellyfin.Item, 6)
+	m.items = m.allItems
+	m.currentItem = 2
+	m.playing = &m.items[2]
+	m.updateKeys()
+
+	if m.keyMap.PageUp.Enabled() || m.keyMap.PageDown.Enabled() {
+		t.Fatalf("expected PageUp and PageDown disabled while playing")
+	}
+
+	for _, msg := range []tea.KeyMsg{{Type: tea.KeyPgDown}, {Type: tea.KeyPgUp}} {
+		updated, _ := m.Update(msg)
+		m = updated.(model)
+		if m.currentItem != 2 {
+			t.Fatalf("while playing after %q: currentItem = %d, want 2", msg.String(), m.currentItem)
+		}
+	}
+}

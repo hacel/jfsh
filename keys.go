@@ -214,6 +214,7 @@ func (k KeyMap) ShortHelp() []key.Binding {
 func (m *model) updateKeys() {
 	for _, b := range []*key.Binding{
 		&m.keyMap.CursorUp, &m.keyMap.CursorDown,
+		&m.keyMap.PageUp, &m.keyMap.PageDown,
 		&m.keyMap.NextTab, &m.keyMap.PrevTab,
 		&m.keyMap.GoToStart, &m.keyMap.GoToEnd,
 		&m.keyMap.Search, &m.keyMap.ClearSearch,
@@ -253,6 +254,8 @@ func (m *model) updateKeys() {
 	hasItem := m.currentItem >= 0 && m.currentItem < len(m.items)
 	m.keyMap.CursorUp.SetEnabled(true)
 	m.keyMap.CursorDown.SetEnabled(true)
+	m.keyMap.PageUp.SetEnabled(true)
+	m.keyMap.PageDown.SetEnabled(true)
 	m.keyMap.GoToStart.SetEnabled(true)
 	m.keyMap.GoToEnd.SetEnabled(true)
 	m.keyMap.Select.SetEnabled(hasItem)
