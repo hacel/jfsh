@@ -1,2 +1,4 @@
 host: https://demo.jellyfin.org/stable
 username: demo
+device: jfsh-demo
+password_file: /dev/null
